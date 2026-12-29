@@ -13,7 +13,7 @@ mkdir -p work/files
 uv run -q --no-project python factories.py header > work/factories.h
 "$LLVM/clang" --target=wasm32-unknown-unknown -mcpu=mvp -msign-ext -mmutable-globals -O2 -fPIC -fvisibility=hidden -ffreestanding -fno-builtin -nostdlib \
   -Wall -Wextra -Werror -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast -c slots.c -o work/slots.o
-"$LLVM/wasm-ld" --experimental-pic -shared --no-entry --gc-sections --strip-all --export=on_frame --export=on_created --export=on_damage --export=on_destroyed --export=on_finished --export=on_level --export=on_fired --export=on_may_fire \
+"$LLVM/wasm-ld" --experimental-pic -shared --no-entry --gc-sections --strip-all --export=on_frame --export=on_created --export=on_damage --export=on_destroyed --export=on_finished --export=on_level --export=on_fired --export=on_may_fire --export=on_hurt \
   --export=g_game --export=g_simGlobals --export=g_extTdf --export=g_blockBase --export=g_modRegion work/slots.o -o work/linked.wasm
 "$WASM_TOOLS" strip -a work/linked.wasm -o work/stripped.wasm
 uv run -q --no-project python -I "$BTM/tools/wasm_nan.py" work/stripped.wasm -o work/nan.wasm
@@ -39,5 +39,6 @@ done
 cp work/files/buy?.pcx work/files/roll?.pcx work/files/door?.pcx work/files/dice*.pcx dist/mod/roulette/
 cp roulette.tdf dist/mod/weapons/
 uv run -q --no-project --with numpy --with pillow crate.py dist/mod
+uv run -q --no-project --with numpy dastardly.py dist/mod >&2
 uv run -q --no-project python manifest.py dist/mod
 uv run -q --no-project python -I "$BTM/tools/mod_store.py" --fix "$STORE" dist/mod

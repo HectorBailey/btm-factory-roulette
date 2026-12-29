@@ -12,9 +12,11 @@ of units: you roll for them.
 - One Roll in ten is a better construction unit.
 - Since 0.12.0 units no longer earn ranks here: that is a mod of its own, [Veterans](https://github.com/HectorBailey/btm-veterans). Load it after this one
   to play with both. Don't use it with an older Factory roulette, which has ranks itself.
+- Since 0.13.0 [Dastardly Dan](https://github.com/CubeB/btm-dastardly-dan), a computer player of another mod, makes **Dastardly** units when he
+  plays with this one. See below. Without him in the match nothing changes.
 
 It covers the Level 1 and Level 2 Kbot labs, vehicle plants, aircraft plants and shipyards of both sides: 124 units. Hovercraft, seaplanes and
-the Krogoth Gantry are as in the normal game. Saved games are untested, and a computer opponent doesn't roll.
+the Krogoth Gantry are as in the normal game. Saved games are untested, and the game's own computer player doesn't roll.
 
 You need your own copy of Total Annihilation, and everyone in a match needs the same version of the mod.
 
@@ -25,3 +27,17 @@ You need your own copy of Total Annihilation, and everyone in a match needs the 
 The game, and the models, scripts, pictures and sounds that the mod is made from: Total Annihilation, by Cavedog Entertainment.
 
 The source is in this repo too: see [DEVELOPING.md](DEVELOPING.md).
+
+## Dastardly units
+
+Every unit that Dan builds in one of these factories is Dastardly, on top of its rarity and modifiers: it wears a crooked top hat and a curled moustache, and its hits
+can **stun**, as an Arm Spider's do. A stunned unit stands still and doesn't shoot.
+
+| | |
+| --- | --- |
+| Chance | 10% for a hit, and one chance a second at most for each of his units, so quick guns are no better at it than slow ones |
+| How long | 5 seconds (a Spider's is 30) |
+| Afterwards | nothing of his stuns the same unit again for about 5 seconds |
+| Never stunned | aircraft, and what is still being built |
+
+Nobody else gets them. A Dastardly unit that you capture keeps its hat, its moustache and its stun.

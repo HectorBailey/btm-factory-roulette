@@ -13,7 +13,7 @@ original unit with random modifiers that also change its model. Design: https://
     ./play.sh --vets --test --fullscreen    # any of these with Veterans too
     ./play.sh --xmas --test --fullscreen    # any of these with the Christmas mod too
 
-**So far (0.12.1):** the Level 1 and Level 2 labs, plants and shipyards of both sides, 16 factories. Each type starts with its construction unit, one plain unit and four slots to buy.
+**So far (0.13.0):** the Level 1 and Level 2 labs, plants and shipyards of both sides, 16 factories. Each type starts with its construction unit, one plain unit and four slots to buy.
 All of a player's factories of a type share one set of slots, which outlives them: a lab built after the last one was lost has the same units.
 Another unit in a slot changes the ones still queued from it, in every factory.
 **Buy**, a cross and its price, is on every blank square, grey on all but the next one: it opens that slot and rolls. **Roll**, with the dice, only rolls, and has the row of Attack and D-Gun, which no factory can use.
@@ -62,6 +62,14 @@ It uses btm's mod API only.
 - **Scrap's discount** is given back as the unit is built, as a mod can't change a type's price for one unit. The engine pays a reclaimed or cancelled unit back in
   full, so the discount is taken back then. Most wrecks hold 80% of a unit's metal, more than Scrap costs, so a Scrap unit's `Killed` script leaves none
   (`script` in `make_files.py`; `tests/scrap.lua` with `tests/shared.txt` measures the price and the wrecks). It goes to the player's account: a unit's own is lost with it.
+- **Dastardly:** the units of Dastardly Dan, a computer player of the mod btm-dastardly-dan. `slots.c` finds that mod by its name and reads in its store which
+  players he plays (`DAN_AT`, there in `src/keep.rs`). His units have bit 31 of their variant set, which no modifier uses, and `on_hurt` (`UnitDamaged`) deals
+  the stuns: a damage of the engine's paralysing kind. The engine's paralysis stops guns and orders, but a unit on its way goes on, a real Spider's victim
+  too, so `held` puts one of ours back each tick. What it needs to know of a unit is a word of the store behind the rest (`STUN_AT`).
+- **The hat and the moustache** are one piece, `ddan`, that `dastardly.py` adds to every built model, with a script `Dastardly` that shows it. It finds the
+  place by itself; `PLACES` is for a unit where that isn't good enough. The piece is kept low in the model and lifted by the script, as the game takes how
+  far a unit sees from the highest point of its model, hidden pieces too: a hat in its place would change that for everyone.
+- **Computer players that roll** (AI Plus and Dan, `src/roulette.rs` there) know a version of this mod by the size of its store: tell them when it changes.
 - **Parts:** `make_files.py` adds them to the unit's model as pieces of their own, with a band for each rarity's paint. The unit's script hides them
   all in `Create`, and `SetParts(bits, rarity)`, which `slots.c` starts when the factory begins the unit, shows the right ones.
 - **Damage and armour** are the `DamageAmount` hook, **faster fire** the game's veteran reload (`VeterancyLevel`, in steps of 6%, added to the levels a unit has), **slower fire** a pace

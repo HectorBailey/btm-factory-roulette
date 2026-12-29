@@ -24,6 +24,8 @@ HOOK(Self) i32 Self(void);
 HOOK(Store) u32 Store(i32 mod);
 HOOK(StoreWrite) i32 StoreWrite(i32 offset, const void *src, i32 size);
 HOOK(Random) i32 Random(void);
+HOOK(FindMod) i32 FindMod(const char *name);
+HOOK(StoreSize) i32 StoreSize(i32 mod);
 
 static u32 r32(u32 a) { return ((const pu32 *)a)->v; }
 static i32 ri(u32 a) { return (i32)r32(a); }
@@ -43,14 +45,14 @@ void *memcpy(void *restrict to, const void *restrict from, unsigned long n) {
 
 // Field offsets: btm's core/src/play/layout_gen.rs.
 enum { G_PLAYERS = 7011, G_WEAPONS = 11507, G_POOL = 82769, G_UNITS = 82775, G_DEF_COUNT = 82831, G_DEFS = 82843, G_TICKS = 232007 };
-enum { P_SIZE = 331, P_ENERGY = 140, P_METAL = 152 };
+enum { P_SIZE = 331, P_ENERGY = 140, P_METAL = 152, P_ALLIED = 264 };
 enum { U_SIZE = 280, U_MOTION = 0, U_LIST = 92, U_CARRIER = 134, U_POS_X = 106, U_POS_Y = 110, U_POS_Z = 114, U_DEF = 146, U_TYPE = 166, U_PLAYER = 255, U_BUILD_LEFT = 260, U_HEALTH = 264, U_FLAGS = 272 };
 enum { ALIVE = 1 << 28, DYING = 1 << 14 };
 enum { D_SIZE = 585, D_UNITNAME = 32, D_ENERGY = 390, D_METAL = 394, D_BUILDTIME = 490, D_MAX_HEALTH = 506, D_BUILD_RATE = 510, D_FLAGS = 577, D_FLYING = 1 << 11, W_SIZE = 277, W_RELOAD = 228 };
 enum { M_VELOCITY = 8, M_FLAGS = 46, MF_BLOCKED = 4, MF_MODE = 3, FLYING = 2 };
 enum { O_KIND = 4, O_TARGET = 22, O_TICKS = 54, O_RADIUS = 58, O_NEXT = 74 };
 enum { ECONOMY_REQUEST = 2, ECONOMY_INCOME = 4, WEAPONS_DAMAGE = 256, WEAPONS_SPAWN = 266, ORDERS_ADD = 288, ORDERS_QUEUE_BUILD = 289, ORDERS_COMMAND = 295, ORDERS_CANCEL = 296, UNITS_SET_BUILD_STATE = 364, UNITS_MOVE = 366, SCRIPTS_START = 416 };
-enum { K_BUILDING_BUILD = 12, K_WAIT = 66, RECLAIMED = 5, UNMAKE = 9, HEAL = 10, PARALYSE = 2 };
+enum { K_BUILDING_BUILD = 12, K_PARALYZE = 27, K_WAIT = 66, HIT = 1, RECLAIMED = 5, UNMAKE = 9, HEAL = 10, PARALYSE = 2 };
 
 // ---- what the two halves share: mod/panel.lua has the same numbers
 
@@ -111,15 +113,29 @@ typedef struct {
   i32 spare[2];
 } Lab;
 // NUMBERS is every unit number there can be: 10 players of 3200 units, the most that btm lets a mod raise the unit limit to.
-enum { LABS = 256, PLAYERS = 10, SETS_AT = LABS * sizeof(Lab), NUMBERS = 32064, VARIANT_AT = 28672, READY_AT = VARIANT_AT + 4 * NUMBERS, LEFT_AT = READY_AT + 3 * 4 * NUMBERS, STORE = LEFT_AT + 4 * NUMBERS };
+enum { LABS = 256, PLAYERS = 10, SETS_AT = LABS * sizeof(Lab), NUMBERS = 32064, VARIANT_AT = 28672, READY_AT = VARIANT_AT + 4 * NUMBERS, LEFT_AT = READY_AT + 3 * 4 * NUMBERS, STUN_AT = LEFT_AT + 4 * NUMBERS, STORE = STUN_AT + 4 * NUMBERS };
 _Static_assert(sizeof(Lab) == 32 && sizeof(Set) == 48 && SETS_AT + PLAYERS * FAC_COUNT * sizeof(Set) <= VARIANT_AT, "the sets fit before the variants");
-_Static_assert(STORE == 669952, "mod.json has the store's size");
+_Static_assert(STORE == 798208, "mod.json has the store's size");
 
 static u32 word(i32 at, i32 unit) { return unit > 0 && unit < NUMBERS ? r32(Store(Self()) + (u32)at + 4 * (u32)unit) : 0; }
 static void set_word(i32 at, i32 unit, u32 v) {
   if (unit > 0 && unit < NUMBERS) StoreWrite(at + 4 * unit, &v, 4);
 }
 static u32 variant(i32 unit) { return word(VARIANT_AT, unit); }
+
+// ---- Dastardly: the units of Dastardly Dan, a computer player of another mod (github.com/CubeB/btm-dastardly-dan). When he is in the match
+// every unit that his factories roll is one, beside whatever rarity and modifiers it has: it wears his hat and moustache (dastardly.py), and
+// its hits can stun for a while, as an Arm Spider's do. Nobody else rolls one, but one that is captured stays what it is.
+
+#define DASTARDLY (1u << 31)  // the bit of a unit's variant that no modifier uses
+enum { DAN_AT = 184320 - 64 };  // in his mod's store, a bit for each player that he plays (`DAN_AT` in its src/keep.rs)
+// A Spider's stun is 900 ticks. Every unit of an army has this one, so it is short, and a unit that had one is safe from the next for a while.
+enum { STUN_CHANCE = 10, STUN_SECONDS = 5, SAFE_SECONDS = 5 };
+
+static i32 is_dans(i32 player) {
+  i32 dan = FindMod("Dastardly Dan");
+  return dan >= 0 && StoreSize(dan) >= DAN_AT + 4 && r32(Store(dan) + DAN_AT) >> player & 1;
+}
 
 // ---- effects
 
@@ -344,6 +360,11 @@ static void start_unit(i32 unit, u32 off, u32 v) {
   static const union { float f; u32 u; } ALL = {1.0f};
   set_word(VARIANT_AT, unit, v);
   if (tier_of(v) == SCRAP) set_word(LEFT_AT, unit, ALL.u);
+  if (v & DASTARDLY) {
+    i32 hat[19] = {SCRIPTS_START, (i32)off, 1};
+    set_name(hat + 4, "Dastardly");
+    Send(hat, sizeof hat);
+  }
   u32 parts = 0;
   for (u32 k = DAMAGE; k < KINDS; k++) {
     if (percent(v, k)) parts |= 1u << (k - 1);
@@ -378,7 +399,7 @@ static void run_lab(Lab *lab, Set *set, u32 game, u32 units, u32 factory, u32 u,
           for (v = 0; v < f->count && type != type_named(game, f->unit[v]);) v++;
           v |= PLAIN;
         }
-        start_unit(built, target, v);
+        start_unit(built, target, is_dans(lab->player) ? v | DASTARDLY : v);
       }
       continue;
     }
@@ -482,11 +503,23 @@ static void undo_discount(i32 unit, i32 attacker, i32 how) {
   if (by && metal > 0) money((i32)r8(by + U_PLAYER), 0, -metal);
 }
 
+// The engine's paralysis stops a unit's guns and orders, but one that was on its way goes on. One that a Dastardly unit stunned is held: it is put
+// back where it was, after the engine has made this tick's step. Its way is kept, so that it goes on from there afterwards.
+static i32 held(i32 unit, u32 off, u32 u, i32 tick) {
+  u32 first = ref(r32(u + U_LIST)), motion = ref(r32(u + U_MOTION));
+  if (!first || r8(first + O_KIND) != K_PARALYZE || word(STUN_AT, unit) >> 16 <= (u32)tick / 30 + 1) return 0;
+  if (motion && !r32(u + U_CARRIER) && (ri(motion + M_VELOCITY) || ri(motion + M_VELOCITY + 8))) {
+    i32 m[5] = {UNITS_MOVE, (i32)off, ri(u + U_POS_X), ri(u + U_POS_Y), ri(u + U_POS_Z)};
+    Send(m, sizeof m);
+  }
+  return 1;
+}
+
 static void run_unit(i32 unit, u32 off, u32 u, i32 tick) {
   u32 v = variant(unit), f = r32(u + U_FLAGS);
   if (v && tier_of(v) == SCRAP && f & ALIVE && !(f & DYING) && r32(u + U_BUILD_LEFT) << 1 && (tick + unit) % WORK_TICKS == 0) discount(unit, u);
   if (!(f & ALIVE) || (f & DYING) || r32(u + U_BUILD_LEFT) << 1) return;
-  if (!v) return;
+  if (held(unit, off, u, tick) || !v) return;
   u32 motion = ref(r32(u + U_MOTION)), def = ref(r32(u + U_DEF));
   i32 speed = percent(v, SPEED), repair = percent(v, REPAIR), building = percent(v, BUILDING);
   if (speed && motion && !r32(u + U_CARRIER) && !(r8(motion + M_FLAGS) & MF_BLOCKED)) {
@@ -581,8 +614,8 @@ EXPORT i32 on_frame(i32 hook, const i32 *args, i32 count, const i32 *current, i3
 EXPORT i32 on_created(i32 hook, const i32 *args, i32 count, const i32 *current, i32 *out) {
   (void)hook, (void)count, (void)current, (void)out;
   if (variant(args[0])) set_word(VARIANT_AT, args[0], 0);
-  static const i32 WORDS_OF[] = {READY_AT, READY_AT + 4 * NUMBERS, READY_AT + 8 * NUMBERS, LEFT_AT};
-  for (i32 i = 0; i < 4; i++) {
+  static const i32 WORDS_OF[] = {READY_AT, READY_AT + 4 * NUMBERS, READY_AT + 8 * NUMBERS, LEFT_AT, STUN_AT};
+  for (i32 i = 0; i < 5; i++) {
     if (word(WORDS_OF[i], args[0])) set_word(WORDS_OF[i], args[0], 0);
   }
   const Lab *labs = (const Lab *)Store(Self());
@@ -618,6 +651,28 @@ EXPORT i32 on_damage(i32 hook, const i32 *args, i32 count, const i32 *current, i
   i32 d = (current[0] * more + 50) / 100;
   d = (d * 100 + armour / 2) / armour;
   out[0] = d >= DEATH ? DEATH - 1 : d;
+  return 0;
+}
+
+// A Dastardly unit's hit can stun what it hits. Quick guns and slow ones are to be alike, so a unit has one chance a second at most. A unit's
+// word at STUN_AT has the second it last had a chance in, as one that shoots, and above it the second until which nothing stuns it, as one
+// that is shot at.
+EXPORT i32 on_hurt(i32 hook, const i32 *args, i32 count, const i32 *current, i32 *out) {
+  (void)hook, (void)count, (void)current, (void)out;
+  i32 unit = args[0], by = args[3];
+  if (args[4] != HIT || args[2] <= 0 || !(variant(by) & DASTARDLY)) return 0;
+  u32 game = *(volatile u32 *)&g_game, u = unit_at(game, unit), from = unit_at(game, by);
+  if (!u || !from || args[2] >= (i16)r16(u + U_HEALTH) || r32(u + U_BUILD_LEFT) << 1 || r32(ref(r32(u + U_DEF)) + D_FLAGS) & D_FLYING) return 0;
+  u32 owner = r8(u + U_PLAYER), mine = r8(from + U_PLAYER);
+  if (owner == mine || owner >= PLAYERS || mine >= PLAYERS || r8(game + G_PLAYERS + P_SIZE * mine + P_ALLIED + owner)) return 0;
+  u32 now = r32(game + G_TICKS) / 30 + 1, shot = word(STUN_AT, by), hurt = word(STUN_AT, unit), first = ref(r32(u + U_LIST));
+  if ((shot & 0xffff) == (now & 0xffff) || hurt >> 16 > now || (first && r8(first + O_KIND) == K_PARALYZE)) return 0;
+  set_word(STUN_AT, by, (shot & 0xffff0000) | (now & 0xffff));
+  if (below(100) >= STUN_CHANCE) return 0;
+  set_word(STUN_AT, unit, (now + STUN_SECONDS + SAFE_SECONDS) << 16 | (hurt & 0xffff));
+  u32 units = r32(game + G_UNITS);
+  i32 e[6] = {WEAPONS_DAMAGE, (i32)(units + U_SIZE * (u32)unit), (i32)(units + U_SIZE * (u32)by), STUN_SECONDS * 30, PARALYSE, 0};
+  Send(e, sizeof e);
   return 0;
 }
 
